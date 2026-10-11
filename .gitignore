@@ -149,7 +149,7 @@ activemq-data/
 
 # Environments
 .env
-.envrc
+.envrcr
 .venv
 env/
 venv/
@@ -216,3 +216,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+^
+# duckDB database
+data/garoca.db
