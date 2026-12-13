@@ -219,3 +219,9 @@ __marimo__/
 ^
 # duckDB database
 data/garoca.db
+
+# ignore example receipts
+*.JPG
+
+# ignore env config
+.env

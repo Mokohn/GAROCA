@@ -18,6 +18,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(health.router, prefix="/health")
-app.include_router(auth.router, prefix="/auth")
-app.include_router(me.router, prefix="/me")
+# TODO: mount once routes/auth.py and routes/me.py define `router`
+# app.include_router(auth.router, prefix="/auth")
+# app.include_router(me.router, prefix="/me")
 
