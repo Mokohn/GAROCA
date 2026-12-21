@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-GAROCA (GasRouteCalculator): a user photographs gas station receipts; the backend extracts the fuel purchase data (station, date, liters, price), stores it, and computes the route driven between fill-ups plus aggregate stats (spend, distance, time). Planned architecture: a local FastAPI + DuckDB backend on the user's own Windows machine/NAS (reached over LAN or Tailscale) and a thin native SwiftUI iOS client. Receipt extraction uses Claude vision with forced tool-use; geocoding and routing use OpenRouteService.
+GAROCA (GasRouteCalculator): a user photographs gas station receipts; the backend extracts the fuel purchase data (station, date, liters, price), stores it, and computes the route driven between fill-ups plus aggregate stats (spend, distance, time). Planned architecture: a local FastAPI + DuckDB backend on the user's own Windows machine/NAS (reached over LAN or Tailscale) and a thin native SwiftUI iOS client. Receipt extraction uses Claude vision with structured outputs (`client.messages.parse`); geocoding and routing use OpenRouteService.
 
 **[docs/implementation_plan.md](docs/implementation_plan.md) is the source of truth for the target design**: module layout, endpoint table, auth flow, testing approach and build order. Read it before adding new modules. The repo is at build-order step 1–2: DB schema plus FastAPI skeleton. Most planned packages (`auth/`, `models/`, `ocr/`, `routing/`, `storage/`, the `*_repo.py` files, `tests/`) don't exist yet. `api/deps.py`, `routes/auth.py` and `routes/me.py` are empty placeholders, and `config.py` only imports `BaseSettings` so far.
 
@@ -12,9 +12,9 @@ GAROCA (GasRouteCalculator): a user photographs gas station receipts; the backen
 
 This branch prototypes receipt extraction ahead of the plan's build order, outside the API:
 
-- `llm/extract_image_data.py` (empty so far) is where the exemplary extraction goes: send a receipt image to Claude vision with a **forced tool-use call** and validate the tool input into a Pydantic model, as described in the plan's "OCR / extraction module" section. Once it works it should move into the planned `ocr/` package (`schema.py`, `prompts.py`, `client.py`, `service.py`) and be wired into `POST /me/receipts`.
+- `llm/extract_image_data.py` (empty so far) is where the exemplary extraction goes: send a receipt image to Claude vision via **structured outputs** (`client.messages.parse(..., output_format=ExtractedReceiptData)`) and read the validated Pydantic object from `response.parsed_output`, as described in the plan's "OCR / extraction module" section. Do not use forced tool-use (`tool_choice` of type `tool`/`any`): current models such as Claude Opus 5.5 reject it with a 400. Once it works it should move into the planned `ocr/` package (`schema.py`, `prompts.py`, `client.py`, `service.py`) and be wired into `POST /me/receipts`.
 - `helpers/upload_images.py` is a test-data script: it creates a test profile and vehicle, then inserts every `*.JPG` under `data/receipts/` into `app.receipts` with `status='uploaded'`. Example receipt photos are gitignored (`*.JPG`).
-- The `anthropic` SDK isn't a dependency yet (`uv add anthropic`). The model ID and API key belong in `config.py`, read from `.env`, never hard-coded.
+- The `anthropic` SDK is already a dependency. The model ID and API key belong in `config.py`, read from `.env`, never hard-coded.
 - Extraction output should fill the `receipts` columns in `db/schema.sql`, including `field_confidence`, and set `status` to `needs_review` on success or to `failed` with `error_message` on error.
 
 ## Commands
