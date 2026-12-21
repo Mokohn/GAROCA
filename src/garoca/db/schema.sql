@@ -1,5 +1,5 @@
-CREATE SCHEMA IF NOT EXISTS analytics;
-CREATE TABLE IF NOT EXISTS profiles (
+CREATE SCHEMA IF NOT EXISTS app;
+CREATE TABLE IF NOT EXISTS app.profiles (
     id UUID PRIMARY KEY DEFAULT uuid(),
     name TEXT NOT NULL,
     email TEXT UNIQUE NOT NULL,
@@ -7,24 +7,24 @@ CREATE TABLE IF NOT EXISTS profiles (
     color TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
-CREATE TABLE IF NOT EXISTS sessions (
+CREATE TABLE IF NOT EXISTS app.sessions (
     id UUID PRIMARY KEY DEFAULT uuid(),
     profile_id UUID NOT NULL,
     token TEXT UNIQUE NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     expires_at TIMESTAMP NOT NULL,
-    FOREIGN KEY (profile_id) REFERENCES profiles (id)
+    FOREIGN KEY (profile_id) REFERENCES app.profiles (id)
 );
-CREATE TABLE IF NOT EXISTS vehicles (
+CREATE TABLE IF NOT EXISTS app.vehicles (
     id UUID PRIMARY KEY DEFAULT uuid(),
     profile_id UUID NOT NULL,
     make TEXT NOT NULL,
     model TEXT NOT NULL,
     year INTEGER NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (profile_id) REFERENCES profiles (id)
+    FOREIGN KEY (profile_id) REFERENCES app.profiles (id)
 );
-CREATE TABLE IF NOT EXISTS geocode_cache (
+CREATE TABLE IF NOT EXISTS app.geocode_cache (
     address_hash TEXT PRIMARY KEY,
     address_raw TEXT NOT NULL,
     latitude DECIMAL(8, 6) NOT NULL,
@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS geocode_cache (
     raw_response JSON NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
-CREATE TABLE IF NOT EXISTS route_cache (
+CREATE TABLE IF NOT EXISTS app.route_cache (
     from_lat decimal(8, 6) NOT NULL,
     from_lng decimal(9, 6) NOT NULL,
     to_lat decimal(8, 6) NOT NULL,
@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS route_cache (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (from_lat, from_lng, to_lat, to_lng)
 );
-CREATE TABLE IF NOT EXISTS receipts (
+CREATE TABLE IF NOT EXISTS app.receipts (
     id UUID NOT NULL PRIMARY KEY,
     profile_id UUID NOT NULL,
     vehicle_id UUID NOT NULL,
@@ -75,6 +75,6 @@ CREATE TABLE IF NOT EXISTS receipts (
     field_confidence JSON,
     is_user_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
     confirmed_at TIMESTAMP,
-    FOREIGN KEY (profile_id) REFERENCES profiles (id),
-    FOREIGN KEY (vehicle_id) REFERENCES vehicles (id)
+    FOREIGN KEY (profile_id) REFERENCES app.profiles (id),
+    FOREIGN KEY (vehicle_id) REFERENCES app.vehicles (id)
 );
