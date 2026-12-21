@@ -6,16 +6,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 GAROCA (GasRouteCalculator): a user photographs gas station receipts; the backend extracts the fuel purchase data (station, date, liters, price), stores it, and computes the route driven between fill-ups plus aggregate stats (spend, distance, time). Planned architecture: a local FastAPI + DuckDB backend on the user's own Windows machine/NAS (reached over LAN or Tailscale) and a thin native SwiftUI iOS client. Receipt extraction uses Claude vision with structured outputs (`client.messages.parse`); geocoding and routing use OpenRouteService.
 
-**[docs/implementation_plan.md](docs/implementation_plan.md) is the source of truth for the target design**: module layout, endpoint table, auth flow, testing approach and build order. Read it before adding new modules. The repo is at build-order step 1–2: DB schema plus FastAPI skeleton. Most planned packages (`auth/`, `models/`, `ocr/`, `routing/`, `storage/`, the `*_repo.py` files, `tests/`) don't exist yet. `api/deps.py`, `routes/auth.py` and `routes/me.py` are empty placeholders, and `config.py` only imports `BaseSettings` so far.
+**[docs/implementation_plan.md](docs/implementation_plan.md) is the source of truth for the target design**: module layout, endpoint table, auth flow, testing approach and build order. Read it before adding new modules. The repo is at build-order step 1–2: DB schema plus FastAPI skeleton, plus the `ocr/` package built ahead of order (see below). The other planned packages (`auth/`, `models/`, `routing/`, `storage/`, the `*_repo.py` files) don't exist yet. `api/deps.py`, `routes/auth.py` and `routes/me.py` are empty placeholders. `config.py` defines `ProjectSettings` (read from `.env`: `anthropic_api_key`, `claude_model_id`) behind a cached `get_settings()`.
 
-## Current work: exemplary LLM text extraction (branch `llm_extraction`)
+## Receipt extraction (`ocr/`, built on branch `llm_extraction`)
 
-This branch prototypes receipt extraction ahead of the plan's build order, outside the API:
+Receipt extraction exists ahead of the plan's build order, outside the API. It is not wired into `POST /me/receipts` yet; that happens in build step 4.
 
-- `llm/extract_image_data.py` (empty so far) is where the exemplary extraction goes: send a receipt image to Claude vision via **structured outputs** (`client.messages.parse(..., output_format=ExtractedReceiptData)`) and read the validated Pydantic object from `response.parsed_output`, as described in the plan's "OCR / extraction module" section. Do not use forced tool-use (`tool_choice` of type `tool`/`any`): current models such as Claude Opus 5.5 reject it with a 400. Once it works it should move into the planned `ocr/` package (`schema.py`, `prompts.py`, `client.py`, `service.py`) and be wired into `POST /me/receipts`.
+- `ocr/schema.py`: `ExtractedReceiptData`, the structured-output schema. Per-field rules live in `Field(description=...)`. `receipt_date_raw` and `country_code` have no DB column and survive only in `raw_llm_response`.
+- `ocr/prompts.py`: `SYSTEM_PROMPT` (task-wide rules: null instead of guessing, fuel line only, country-based date convention) and `build_user_prompt(default_country)`. Prompt text only, no SDK calls.
+- `ocr/client.py`: `extract(image_bytes, media_type, *, default_country, client)` sends the image via **structured outputs** (`client.messages.parse(..., output_format=ExtractedReceiptData)`) and returns `response.parsed_output`; raises `ExtractionError` on any `stop_reason` other than `end_turn`. Do not use forced tool-use (`tool_choice` of type `tool`/`any`): current models such as Claude Opus 5.5 reject it with a 400.
+- `ocr/service.py`: `process_receipt(conn, receipt_id, *, client)` and `process_uploaded(conn, *, client)` read `image_path` (relative to the repo root), set `status` to `needs_review` and fill the `receipts` columns (including `field_confidence` and `raw_llm_response`) on success, or `failed` with `error_message` on error. `uv run python -m garoca.ocr.service` processes every `uploaded` receipt in `data/garoca.db` with real API calls; don't run it while the server holds the DB.
+- `client=` is the injection point for a fake Anthropic client; `tests/ocr/test_service.py` shows the pattern (fake client, stubbed `get_settings`, in-memory DuckDB).
 - `helpers/upload_images.py` is a test-data script: it creates a test profile and vehicle, then inserts every `*.JPG` under `data/receipts/` into `app.receipts` with `status='uploaded'`. Example receipt photos are gitignored (`*.JPG`).
-- The `anthropic` SDK is already a dependency. The model ID and API key belong in `config.py`, read from `.env`, never hard-coded.
-- Extraction output should fill the `receipts` columns in `db/schema.sql`, including `field_confidence`, and set `status` to `needs_review` on success or to `failed` with `error_message` on error.
+- `tests/proto_extract.py` is a manual script that calls the real API on one receipt photo. It is not a pytest test (no `test_` prefix) and costs money to run.
 
 ## Commands
 
@@ -25,7 +28,7 @@ Uses `uv`, with Python 3.12 (see `.python-version`).
 uv sync                      # install deps, including the dev group
 uv run fastapi dev           # dev server; entrypoint comes from [tool.fastapi] in pyproject.toml
 uv run uvicorn garoca.api.app:app --host 0.0.0.0 --port 8000   # LAN-reachable (phone testing)
-uv run pytest                # tests (none yet; planned layout is tests/ mirroring src/garoca/)
+uv run pytest                # tests; layout is tests/ mirroring src/garoca/ (only tests/ocr/ so far)
 uv run pytest path/to/test_file.py::test_name                  # a single test
 uv add <pkg> / uv add --group dev <pkg>
 ```
