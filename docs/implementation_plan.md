@@ -7,7 +7,7 @@ GAROCA is a new personal iOS app: the user photographs a gas station receipt, th
 The repo is currently a bare skeleton (`main.py`, empty `src/garoca` package, `pyproject.toml` with no runtime deps, `uv.lock`) plus a README that left the architecture open. Those forks were resolved with the user:
 
 - **iOS client**: native SwiftUI (thin client) talking to a Python backend over REST — not Kivy/BeeWare, since Apple's native camera/document-scanner/MapKit APIs and App Store approval are far smoother than a Python-compiled-to-iOS app, while all business logic still lives in Python.
-- **Extraction**: a vision-capable LLM (Claude, via forced tool-use for structured JSON output) rather than traditional OCR+regex or a paid document-extraction API — receipts vary too much in layout for regex-based parsing to stay robust.
+- **Extraction**: a vision-capable LLM (Claude, via structured outputs for schema-validated JSON) rather than traditional OCR+regex or a paid document-extraction API — receipts vary too much in layout for regex-based parsing to stay robust.
 - **Routing/geocoding**: OpenRouteService (free tier) for geocoding station addresses and computing distance/duration between consecutive fill-ups.
 - **Hosting**: a local FastAPI server on the user's own machine/NAS (reachable over LAN and, when away from home, via Tailscale), with DuckDB as an embedded single-file database on that same machine — no cloud deployment.
 
@@ -48,8 +48,8 @@ src/garoca/
     receipt.py                         # ReceiptCreate/Out/Update, status enum
     route.py                           # RoutePin, RouteSegment, RouteResponse, StatsResponse
   ocr/
-    schema.py                          # ExtractedReceiptData (Pydantic, mirrors tool-use schema)
-    prompts.py                         # tool-use prompt/schema text
+    schema.py                          # ExtractedReceiptData (Pydantic, used as the structured-output schema)
+    prompts.py                         # extraction prompt text
     client.py                          # Anthropic SDK wrapper: extract(image_bytes, media_type)
     service.py                         # orchestration + failure handling
   routing/
@@ -124,7 +124,7 @@ Every `vehicle_id` given to a `/me/...` route is checked to belong to the authen
 ## OCR / extraction module
 
 - `ocr/schema.py`: `ExtractedReceiptData` Pydantic model mirrors the receipt fields plus `field_confidence: dict[str, float] | None`.
-- `ocr/client.py`: Anthropic SDK, image as a base64 content block plus a **forced tool-use call** (`tool_choice={"type": "tool", "name": "extract_receipt"}`) whose input schema matches `ExtractedReceiptData` — parse `tool_use.input` via `ExtractedReceiptData.model_validate(...)` for free validation, avoiding free-text parsing.
+- `ocr/client.py`: Anthropic SDK, image as a base64 content block plus the extraction prompt, sent with **structured outputs**: `client.messages.parse(..., output_format=ExtractedReceiptData)`. The API constrains the response to the model's JSON schema and the SDK returns a validated instance in `response.parsed_output`, avoiding free-text parsing. Check `stop_reason` (e.g. `refusal`, `max_tokens`) before using the result. Forced tool-use (`tool_choice` of type `tool`/`any`) is not an option: current models such as Claude Opus 5.5 reject it with a 400.
 - `ocr/service.py`: validates upload type, calls the client, sets `status=needs_review` on success or `status=failed` + `error_message` on `ValidationError`/API error.
 - `field_confidence` is a **UI hint only** (highlight fields to double check) — it never gates anything server-side. The single correctness gate is the explicit `POST .../confirm` step, which keeps bad extractions from silently corrupting aggregates without needing a tuned confidence threshold.
 - Anthropic model id lives in `config.py` so it can be bumped without code changes.
@@ -180,7 +180,7 @@ Swift: none — SwiftUI/MapKit/VisionKit/Keychain Services are SDK-included.
 
 - `db/`: temp DuckDB per test (`tmp_path`), verify schema + CRUD for `profiles`/`sessions`/`vehicles`/`receipts`, and that `route_cache` rounding makes near-identical coordinate lookups hit the same row.
 - `auth/`: unit-test `hash_password`/`verify_password` round-trip and rejection of a wrong password; test that an expired `sessions` row is treated as invalid.
-- `ocr/`: inject a fake client (no real Anthropic calls in tests) returning canned tool-use payloads; cover both valid extraction and malformed-response → `status=failed`.
+- `ocr/`: inject a fake client (no real Anthropic calls in tests) returning canned `ExtractedReceiptData` results; cover both valid extraction and malformed-response → `status=failed`.
 - `routing/`: `respx`-stub ORS responses; assert a second call with the same rounded inputs is served from cache (HTTP call count stays 1).
 - `api/`: FastAPI `TestClient` with dependency overrides (temp db, fake OCR/routing services) exercising: register two accounts, upload receipts under each token, and assert `GET /me/receipts`/`stats`/`route` for account A's token never includes account B's data; assert a missing/invalid/expired token 401s on every `/me/...` route; assert the `vehicle_id` filter narrows correctly within one account.
 - Default fixtures fake all external APIs so `uv run pytest` never makes real paid calls; mark any deliberately-real-API test `@pytest.mark.integration` and skip by default.
